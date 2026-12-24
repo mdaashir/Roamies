@@ -10,7 +10,7 @@ import { updateModelPicks } from './models.mjs';
 import { ClaudeCodeAgent, claudeCodeInstaller, closeSpare } from './claudecode.mjs';
 import { SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, redactArgs } from './safety.mjs';
 import { agentsRoot, createAgents, holdAfterLaunch, newsDesk, wantsAgent } from './agents.mjs';
-import { agentEvents, stallWatch } from './agentstream.mjs';
+import { agentEvents, stallWatch, thinkingFetch } from './agentstream.mjs';
 import { CATALOG_PROVIDERS, createCatalogs } from './catalogs.mjs';
 import {
   AUTH_PROVIDERS, AuthStorage, CHATGPT_USAGE_URL, OPENAI_CHATGPT_KEY, apiKeyStorageKeys, claudeCodeEnv, dualAuthProvider, ensureClaudeCodeBinary, getAuthStorageKeys, getContextWindow, getDefaultModel, getModel,
@@ -1083,9 +1083,12 @@ function makeAgent(cc) {
       return { apiKey: c.accessToken, ...(c.accountId !== undefined ? { accountId: c.accountId } : {}) };
     },
     baseUrl: credsBaseUrl,
+    // An added server's model can think without the app knowing it does: that's still an answer on its way.
+    fetch: config.provider === 'local' ? thinkingFetch(() => replyWatch?.event()) : undefined,
   });
 }
 let credsBaseUrl;
+let replyWatch = null; // the current request's stallWatch
 
 // One run at a time: a new request waits for (or interrupts) the current one. Folding waits until none is left.
 let queued = 0;
@@ -1644,6 +1647,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const ctl = controller;
     const lookups = new Set();
     watch = stallWatch(STALL_MS, () => { stalled = true; logLine('stalled', { turn, ms: Date.now() - use.t }); ctl.abort(); });
+    replyWatch = watch;
     for await (const e of agentEvents(agent.prompt(content))) {
       watch.event(e);
       // Lookup turns count toward usage but aren't desktop actions or examples to learn from.
@@ -1753,7 +1757,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       ui({ kind: 'agent', e: { type: 'error', message: msg, speech: voice?.id ?? null } });
     }
   } finally {
-    watch?.stop();
+    watch?.stop(); replyWatch = null;
     busy = false; turnVoice = null; turnImage = null;
     if (controller.signal.aborted) holdWake(false); // stopped: let go of the wake hold now, not when the reply would have ended
     stir(); saidCap = setTimeout(() => { saidPending = false; holdWake(false); stir(); }, 90_000);

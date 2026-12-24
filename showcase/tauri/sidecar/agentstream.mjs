@@ -24,3 +24,23 @@ export function stallWatch(ms, onStall) {
     stop() { done = true; clearTimeout(timer); },
   };
 }
+
+// The fields servers send thinking in: reasoning_content, reasoning, reasoning_text.
+const THINKING = /"reasoning(_content|_text)?":\s*"[^"]/;
+/** A fetch that calls onThinking for each streamed chunk with thinking in it. gg-agent drops thinking from a model
+ *  that isn't known to think, so stallWatch would take a long think for silence. Pings don't count: a server can
+ *  keep sending them after its model has hung. */
+export function thinkingFetch(onThinking, doFetch = (...a) => fetch(...a)) {
+  return async (url, init) => {
+    const res = await doFetch(url, init);
+    if (!res.body || !res.headers.get('content-type')?.includes('text/event-stream')) return res;
+    const text = new TextDecoder();
+    const tap = new TransformStream({
+      transform(chunk, out) {
+        if (THINKING.test(text.decode(chunk, { stream: true }))) onThinking();
+        out.enqueue(chunk);
+      },
+    });
+    return new Response(res.body.pipeThrough(tap), { status: res.status, statusText: res.statusText, headers: res.headers });
+  };
+}

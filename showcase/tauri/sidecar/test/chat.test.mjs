@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { providerRegistry, resolveToolSchema, StreamResult } from '@kenkaiiii/gg-ai';
 import { ApiChat, chatHistory, LOAD_TOOLS, CHAT_TOOLS } from '../chat.mjs';
-import { agentEvents } from '../agentstream.mjs';
+import { agentEvents, thinkingFetch } from '../agentstream.mjs';
 import { fitContext, forDisk, forProvider } from '../store.mjs';
 import { LITE_TOOLS } from '../lite.mjs';
 import { tools } from './prefix-fixture.mjs';
@@ -31,7 +31,7 @@ function create(provider, lite = false, budget = 120000) {
     config: { model: 'fixture', provider, lite }, session: { id: 'fixture', messages: previous },
     system: () => 'Test', getModel: () => ({}), routed: null, thinkingFor: () => undefined,
     requestBudget: () => budget, withLive: live.withLive, lastFactIds: [], touchFacts() {},
-    credsFor: async () => ({ accessToken: 'fixture' }),
+    credsFor: async () => ({ accessToken: 'fixture' }), thinkingFetch,
   });
   return { agent, live };
 }
